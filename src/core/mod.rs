@@ -39,6 +39,9 @@ pub enum AppCommand {
     FetchSearchSuggestions { query: String },
     CancelSearchSuggestions,
     OpenCollection { browse_id: String },
+    OpenArtist { browse_id: String },
+    OpenArtistByName { name: String },
+    SetArtistSubscribed { channel_id: String, subscribe: bool },
     LoadCollectionSuggestions {
         browse_id: String,
         seed_ids: Vec<String>,
@@ -198,6 +201,12 @@ pub enum UiEvent {
         suggestions: SearchSuggestions,
     },
     CollectionLoaded(Result<crate::innertube::CollectionDetail, String>),
+    ArtistLoaded(Result<Box<crate::innertube::ArtistDetail>, String>),
+    ArtistSubscribeUpdated {
+        channel_id: String,
+        subscribed: bool,
+        error: Option<String>,
+    },
     CollectionSuggestionsLoaded {
         browse_id: String,
         tracks: Vec<Track>,
@@ -1257,6 +1266,67 @@ where
                         }
                         emit(UiEvent::CollectionLoaded(res));
                         crate::core::mem::trim_heap_now();
+                    });
+                }
+                AppCommand::OpenArtist { browse_id } => {
+                    let client = Arc::clone(&client);
+                    let emit = Arc::clone(&emit);
+                    worker_handle.spawn(async move {
+                        let res = client
+                            .browse_artist(&browse_id)
+                            .await
+                            .map(Box::new)
+                            .map_err(|e| e.to_string());
+                        emit(UiEvent::ArtistLoaded(res));
+                        crate::core::mem::trim_heap_now();
+                    });
+                }
+                AppCommand::OpenArtistByName { name } => {
+                    let client = Arc::clone(&client);
+                    let emit = Arc::clone(&emit);
+                    worker_handle.spawn(async move {
+                        match client.resolve_artist_browse_id(&name).await {
+                            Ok(Some(browse_id)) => {
+                                let res = client
+                                    .browse_artist(&browse_id)
+                                    .await
+                                    .map(Box::new)
+                                    .map_err(|e| e.to_string());
+                                emit(UiEvent::ArtistLoaded(res));
+                            }
+                            Ok(None) => {
+                                emit(UiEvent::ArtistLoaded(Err(format!(
+                                    "Could not find an artist page for \"{name}\"."
+                                ))));
+                            }
+                            Err(err) => {
+                                emit(UiEvent::ArtistLoaded(Err(err.to_string())));
+                            }
+                        }
+                        crate::core::mem::trim_heap_now();
+                    });
+                }
+                AppCommand::SetArtistSubscribed {
+                    channel_id,
+                    subscribe,
+                } => {
+                    let client = Arc::clone(&client);
+                    let emit = Arc::clone(&emit);
+                    worker_handle.spawn(async move {
+                        let err = if client.is_authenticated() {
+                            client
+                                .set_artist_subscribed(&channel_id, subscribe)
+                                .await
+                                .err()
+                                .map(|e| e.to_string())
+                        } else {
+                            Some("Sign in to YouTube Music to subscribe to artists.".to_string())
+                        };
+                        emit(UiEvent::ArtistSubscribeUpdated {
+                            channel_id,
+                            subscribed: subscribe,
+                            error: err,
+                        });
                     });
                 }
                 AppCommand::LoadCollectionSuggestions {
