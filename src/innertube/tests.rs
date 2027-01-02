@@ -1021,3 +1021,284 @@ fn parses_collection_detail_header_metadata_and_tracks() {
         Some("SET_VID_001")
     );
 }
+
+#[test]
+fn parses_artist_detail_header_latest_release_top_songs_discography_and_related() {
+    let fixture = json!({
+        "header": {
+            "musicImmersiveHeaderRenderer": {
+                "title": { "runs": [{ "text": "YOASOBI" }] },
+                "description": { "runs": [{ "text": "Japanese music duo turning novels into music." }] },
+                "monthlyListenerCount": { "runs": [{ "text": "18.4M monthly audience" }] },
+                "subscriptionButton": {
+                    "subscribeButtonRenderer": {
+                        "channelId": "UCvpredjG93ifbCP1Y77JyFA",
+                        "subscribed": true,
+                        "longSubscriberCountText": { "runs": [{ "text": "7.1M subscribers" }] }
+                    }
+                },
+                "playButton": {
+                    "buttonRenderer": {
+                        "navigationEndpoint": {
+                            "watchEndpoint": { "playlistId": "OLAK5uy_shuffle_yoasobi" }
+                        }
+                    }
+                },
+                "startRadioButton": {
+                    "buttonRenderer": {
+                        "navigationEndpoint": {
+                            "watchEndpoint": { "playlistId": "RDEM_yoasobi_radio" }
+                        }
+                    }
+                },
+                "thumbnail": {
+                    "musicThumbnailRenderer": {
+                        "thumbnail": {
+                            "thumbnails": [{ "url": "https://lh3.googleusercontent.com/yoasobi=w544-h544", "width": 544, "height": 544 }]
+                        }
+                    }
+                }
+            }
+        },
+        "contents": {
+            "singleColumnBrowseResultsRenderer": {
+                "tabs": [{
+                    "tabRenderer": {
+                        "content": {
+                            "sectionListRenderer": {
+                                "contents": [
+                                    {
+                                        "musicShelfRenderer": {
+                                            "title": { "runs": [{ "text": "Songs" }] },
+                                            "bottomEndpoint": {
+                                                "browseEndpoint": { "browseId": "VLOLAK5uy_all_songs" }
+                                            },
+                                            "contents": [
+                                                {
+                                                    "musicResponsiveListItemRenderer": {
+                                                        "playlistItemData": { "videoId": "vid_idol" },
+                                                        "flexColumns": [
+                                                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Idol" }] } } },
+                                                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "YOASOBI" }] } } },
+                                                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "THE BOOK 3" }] } } }
+                                                        ],
+                                                        "fixedColumns": [
+                                                            { "musicResponsiveListItemFixedColumnRenderer": { "text": { "runs": [{ "text": "3:33" }] } } }
+                                                        ]
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    {
+                                        "musicCarouselShelfRenderer": {
+                                            "header": {
+                                                "musicCarouselShelfBasicHeaderRenderer": {
+                                                    "title": { "runs": [{ "text": "Albums" }] },
+                                                    "moreContentButton": {
+                                                        "buttonRenderer": {
+                                                            "navigationEndpoint": {
+                                                                "browseEndpoint": { "browseId": "MPAD_albums" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            "contents": [
+                                                {
+                                                    "musicTwoRowItemRenderer": {
+                                                        "title": { "runs": [{ "text": "THE BOOK 3" }] },
+                                                        "subtitle": { "runs": [{ "text": "Album • 2023" }] },
+                                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_book3" } }
+                                                    }
+                                                },
+                                                {
+                                                    "musicTwoRowItemRenderer": {
+                                                        "title": { "runs": [{ "text": "THE BOOK 4" }] },
+                                                        "subtitle": { "runs": [{ "text": "Album • 2025" }] },
+                                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_book4" } }
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    {
+                                        "musicCarouselShelfRenderer": {
+                                            "header": {
+                                                "musicCarouselShelfBasicHeaderRenderer": {
+                                                    "title": { "runs": [{ "text": "Singles & EPs" }] }
+                                                }
+                                            },
+                                            "contents": [
+                                                {
+                                                    "musicTwoRowItemRenderer": {
+                                                        "title": { "runs": [{ "text": "Undead" }] },
+                                                        "subtitle": { "runs": [{ "text": "Single • 2024" }] },
+                                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_undead" } }
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    {
+                                        "musicCarouselShelfRenderer": {
+                                            "header": {
+                                                "musicCarouselShelfBasicHeaderRenderer": {
+                                                    "title": { "runs": [{ "text": "Fans might also like" }] }
+                                                }
+                                            },
+                                            "contents": [
+                                                {
+                                                    "musicTwoRowItemRenderer": {
+                                                        "title": { "runs": [{ "text": "Yorushika" }] },
+                                                        "subtitle": { "runs": [{ "text": "3.1M subscribers" }] },
+                                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "UC_yorushika" } }
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }]
+            }
+        }
+    });
+
+    let artist = super::parse::parse_artist_detail(&fixture, "UCvpredjG93ifbCP1Y77JyFA");
+    assert_eq!(artist.name, "YOASOBI");
+    assert_eq!(artist.subscriber_count, "7.1M subscribers");
+    assert_eq!(artist.monthly_listeners, "18.4M monthly audience");
+    assert!(artist.subscribed);
+    assert_eq!(artist.radio_playlist_id.as_deref(), Some("RDEM_yoasobi_radio"));
+    assert_eq!(artist.shuffle_playlist_id.as_deref(), Some("OLAK5uy_shuffle_yoasobi"));
+    assert_eq!(artist.top_songs_browse_id.as_deref(), Some("VLOLAK5uy_all_songs"));
+    assert_eq!(artist.top_songs.len(), 1);
+    assert_eq!(artist.top_songs[0].title, "Idol");
+    assert_eq!(artist.albums.len(), 2);
+    assert_eq!(artist.singles.len(), 1);
+    assert_eq!(artist.related_artists.len(), 1);
+    assert_eq!(artist.related_artists[0].id, "UC_yorushika");
+    // Newest release automatically spotlights the 2025 album over 2024 single and 2023 album!
+    assert_eq!(
+        artist.latest_release.as_ref().map(|c| c.id.as_str()),
+        Some("MPREb_book4")
+    );
+}
+
+#[test]
+fn parses_flat_item_section_search_and_inherits_artist_card_metadata() {
+    let fixture = json!({
+        "contents": {
+            "tabbedSearchResultsRenderer": {
+                "tabs": [{
+                    "tabRenderer": {
+                        "content": {
+                            "sectionListRenderer": {
+                                "contents": [
+                                    {
+                                        "musicCardShelfRenderer": {
+                                            "title": { "runs": [{ "text": "Taylor Swift" }] },
+                                            "subtitle": { "runs": [{ "text": "Artist • 511M monthly audience" }] },
+                                            "onTap": { "browseEndpoint": { "browseId": "UCqECaJ8Gagnn7YCbPEzWH6g" } },
+                                            "contents": [
+                                                {
+                                                    "musicResponsiveListItemRenderer": {
+                                                        "playlistItemData": { "videoId": "vid_sub_1" },
+                                                        "flexColumns": [
+                                                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Love Story" }] } } },
+                                                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Song • 3:56" }] } } }
+                                                        ]
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    {
+                                        "itemSectionRenderer": {
+                                            "contents": [{
+                                                "musicResponsiveListItemRenderer": {
+                                                    "navigationEndpoint": { "browseEndpoint": { "browseId": "VLRDCLAK_eras" } },
+                                                    "flexColumns": [
+                                                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Eras Setlist" }] } } },
+                                                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Playlist • YouTube Music" }] } } }
+                                                    ]
+                                                }
+                                            }]
+                                        }
+                                    },
+                                    {
+                                        "itemSectionRenderer": {
+                                            "contents": [{
+                                                "musicResponsiveListItemRenderer": {
+                                                    "playlistItemData": { "videoId": "vid_ugc_1" },
+                                                    "flexColumns": [
+                                                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Lyric Video" }] } } },
+                                                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Video" }, { "text": " • " }, { "text": "FanChannel" }] } } }
+                                                    ]
+                                                }
+                                            }]
+                                        }
+                                    },
+                                    {
+                                        "itemSectionRenderer": {
+                                            "contents": [{
+                                                "musicResponsiveListItemRenderer": {
+                                                    "playlistItemData": { "videoId": "vid_song_1" },
+                                                    "flexColumns": [
+                                                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Cruel Summer" }] } } },
+                                                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Song" }, { "text": " • " }, { "text": "Taylor Swift" }] } } },
+                                                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "711M plays" }] } } },
+                                                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{
+                                                            "text": "Lover",
+                                                            "navigationEndpoint": {
+                                                                "browseEndpoint": {
+                                                                    "browseEndpointContextSupportedConfigs": {
+                                                                        "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ALBUM" }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }] } } }
+                                                    ]
+                                                }
+                                            }]
+                                        }
+                                    },
+                                    {
+                                        "itemSectionRenderer": {
+                                            "contents": [{
+                                                "musicResponsiveListItemRenderer": {
+                                                    "playlistItemData": { "videoId": "vid_ep_1" },
+                                                    "flexColumns": [
+                                                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Gossip Podcast" }] } } },
+                                                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Episode" }, { "text": " • " }, { "text": "News" }] } } }
+                                                    ]
+                                                }
+                                            }]
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }]
+            }
+        }
+    });
+
+    let page = parse_search_response(&fixture);
+    assert!(page.top_result_is_card);
+    assert_eq!(page.cards.len(), 2);
+    assert_eq!(page.cards[0].id, "UCqECaJ8Gagnn7YCbPEzWH6g");
+    assert_eq!(page.cards[1].id, "VLRDCLAK_eras");
+    // Podcast episode filtered out; official songs prioritized ahead of UGC videos!
+    assert_eq!(page.tracks.len(), 3);
+    assert_eq!(page.tracks[0].video_id, "vid_song_1");
+    assert_eq!(page.tracks[0].album.as_deref(), Some("Lover"));
+    // Sub-track under Taylor Swift card inherits "Taylor Swift" instead of falling back to "YouTube Music"
+    assert_eq!(page.tracks[1].video_id, "vid_sub_1");
+    assert_eq!(page.tracks[1].artists, vec!["Taylor Swift"]);
+    assert_eq!(page.tracks[2].video_id, "vid_ugc_1");
+}

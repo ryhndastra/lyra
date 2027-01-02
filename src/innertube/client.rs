@@ -7,13 +7,15 @@ use serde_json::{Map, Value, json};
 use crate::auth::{AuthCookies, YOUTUBE_MUSIC_ORIGIN, now_unix_secs};
 use crate::innertube::InnertubeError;
 use crate::innertube::models::{
-    AccountProfile, CollectionDetail, HomeFeed, InnertubeLyrics, LibraryFeed, SearchFilter,
-    SearchPage, SearchSuggestions, ShelfCard, Track, WatchNextPage,
+    AccountProfile, ArtistDetail, CollectionDetail, HomeFeed, InnertubeLyrics, LibraryFeed,
+    SearchFilter, SearchPage, SearchSuggestions, ShelfCard, Track, WatchNextPage,
+    is_artist_browse_id,
 };
 use crate::innertube::parse::{
-    parse_account_menu, parse_accounts_list, parse_collection_detail, parse_collection_tracks,
-    parse_home_or_explore, parse_library_playlists, parse_lyrics_response, parse_search_response,
-    parse_search_suggestions, parse_watch_next, parse_youtube_complete_suggestions,
+    parse_account_menu, parse_accounts_list, parse_artist_detail, parse_collection_detail,
+    parse_collection_tracks, parse_home_or_explore, parse_library_playlists, parse_lyrics_response,
+    parse_search_response, parse_search_suggestions, parse_watch_next,
+    parse_youtube_complete_suggestions,
 };
 
 const DEFAULT_BASE_URL: &str = "https://music.youtube.com/youtubei/v1";
@@ -238,10 +240,10 @@ impl InnertubeClient {
         let mut page = parse_search_response(&json);
         drop(json);
 
-        // When "All" search returns very few songs (< 3), supplement with a Songs catalog
-        // query so the Bento view always has playable results without doubling JSON parse
-        // overhead on normal queries.
-        if filter == SearchFilter::All && !query.trim().is_empty() && page.tracks.len() < 3 {
+        // When "All" search returns too few songs (< 8), supplement with a Songs catalog
+        // query so the Bento view always has rich playable results without doubling JSON parse
+        // overhead on already-full queries.
+        if filter == SearchFilter::All && !query.trim().is_empty() && page.tracks.len() < 8 {
             let mut song_body = Map::new();
             song_body.insert("query".to_string(), Value::String(query.to_string()));
             if let Some(p) = SearchFilter::Songs.innertube_params() {
@@ -445,6 +447,57 @@ impl InnertubeClient {
         drop(raw_detail);
         crate::core::mem::trim_heap_now();
         Ok(detail)
+    }
+
+    pub async fn browse_artist(&self, browse_id: &str) -> Result<ArtistDetail, InnertubeError> {
+        let mut body = Map::new();
+        body.insert("browseId".to_string(), Value::String(browse_id.to_string()));
+        let json = self.post_endpoint("browse", body).await?;
+        let raw_detail = parse_artist_detail(&json, browse_id);
+        drop(json);
+        let detail = raw_detail.clone();
+        drop(raw_detail);
+        crate::core::mem::trim_heap_now();
+        Ok(detail)
+    }
+
+    /// Resolves an artist display name (e.g. from a track row or Now Playing) to its canonical
+    /// YouTube Music `UC...` channel browse ID via `SearchFilter::Artists`.
+    pub async fn resolve_artist_browse_id(
+        &self,
+        artist_name: &str,
+    ) -> Result<Option<String>, InnertubeError> {
+        let trimmed = artist_name.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        let page = self.search(trimmed, SearchFilter::Artists).await?;
+        let needle = trimmed.to_ascii_lowercase();
+        let exact = page.cards.iter().find(|c| {
+            is_artist_browse_id(&c.id) && c.title.trim().to_ascii_lowercase() == needle
+        });
+        let best = exact.or_else(|| page.cards.iter().find(|c| is_artist_browse_id(&c.id)));
+        Ok(best.map(|c| c.id.clone()))
+    }
+
+    /// Subscribes or unsubscribes an artist channel when signed in to YouTube Music.
+    pub async fn set_artist_subscribed(
+        &self,
+        channel_id: &str,
+        subscribe: bool,
+    ) -> Result<(), InnertubeError> {
+        let endpoint = if subscribe {
+            "subscription/subscribe"
+        } else {
+            "subscription/unsubscribe"
+        };
+        let mut body = Map::new();
+        body.insert(
+            "channelIds".to_string(),
+            Value::Array(vec![Value::String(channel_id.to_string())]),
+        );
+        let _ = self.post_endpoint(endpoint, body).await?;
+        Ok(())
     }
 
     pub async fn browse_liked_music(&self) -> Result<Vec<Track>, InnertubeError> {

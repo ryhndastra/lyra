@@ -78,6 +78,38 @@ pub struct HomeFeed {
     pub continuation: Option<String>,
 }
 
+/// Returns `true` when `browse_id` identifies a YouTube Music Artist channel page.
+pub fn is_artist_browse_id(browse_id: &str) -> bool {
+    let trimmed = browse_id.trim();
+    trimmed.starts_with("UC") || trimmed.starts_with("FEmusic_library_privately_owned_artist")
+}
+
+/// Full metadata, Top Songs, Latest Release spotlight, discography, and related artists
+/// for an opened YouTube Music Artist page (`UC...`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArtistDetail {
+    pub browse_id: String,
+    pub name: String,
+    pub subscriber_count: String,
+    pub monthly_listeners: String,
+    pub description: String,
+    pub avatar_url: Option<String>,
+    pub subscribed: bool,
+    pub channel_id: String,
+    pub radio_playlist_id: Option<String>,
+    pub shuffle_playlist_id: Option<String>,
+    pub top_songs_browse_id: Option<String>,
+    pub latest_release: Option<ShelfCard>,
+    pub top_songs: Vec<Track>,
+    pub albums: Vec<ShelfCard>,
+    pub albums_browse_id: Option<String>,
+    pub singles: Vec<ShelfCard>,
+    pub singles_browse_id: Option<String>,
+    pub videos: Vec<Track>,
+    pub featured_on: Vec<ShelfCard>,
+    pub related_artists: Vec<ShelfCard>,
+}
+
 /// Full metadata + tracklist for an opened Playlist, Album, or Mix detail page.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CollectionDetail {
@@ -156,6 +188,7 @@ impl SearchFilter {
 pub struct SearchPage {
     pub tracks: Vec<Track>,
     pub cards: Vec<ShelfCard>,
+    pub top_result_is_card: bool,
     pub continuation: Option<String>,
 }
 
