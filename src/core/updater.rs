@@ -26,12 +26,9 @@ const AUR_RPC_INFO_URL: &str = "https://aur.archlinux.org/rpc/v5/info";
 /// Curated built-in highlights for the current build so "What's New" always renders
 /// cleanly even offline or immediately after an update.
 pub const BUNDLED_WHATS_NEW: &[&str] = &[
-    "Major Windows CPU & RAM Fix for Lyra Island: eliminated the 0ms redraw spin loop, paced overlay animations, and switched Win32 layered rendering to zero-allocation direct-DIB clearing (no more ~12% CPU spike or steady RAM creep in tray mode).",
-    "Resizable Lyra Island & Edge-Slide Animation (Settings > Lyra Island): scale the Island from 70% to 130% (75% / 90% / 100% / 115% presets), smooth edge-slide show/hide with taskbar-safe Win32 clipping, Live Preview header clipping fix, and automatic appearance on normal taskbar Minimize (_).",
-    "Auto-Vibe App & Game Trigger Playlists (Settings > Playback): opt-in active window/process detector (0 threads / 0% CPU when off) with ~5s focus debounce and session latch to automatically switch playlists when launching games or apps.",
-    "Seamless Crossfade (Settings > Playback): opt-in 3s / 4s / 5s equal-power cosine/sine overlap across HTTP streams, HLS, and offline files using a temporary bounded tail buffer freed immediately after transition (0 KB permanent RAM growth).",
-    "One-Click Vibe Steering & Rolling 30-Track Queue: tap More Chill / More Hype chips in the Queue panel to steer upcoming tracks without interrupting playback; replaced pagination with a smooth scrollable 30-track window that auto-refills +1 as songs advance.",
-    "Desktop Pet Tray Drag Fix & Optional Windows Firewall Rule: fixed picking up/throwing Nyanko in Windows tray mode with a wider hitbox, and added an optional Phone Remote firewall checkbox (TCP 39472, private networks) to the Windows installer.",
+    "Dedicated Artist Page (Desktop): click any artist card, Track menu > Go to artist, or the player bar artist name to open a full editorial artist page with circular portrait hero, Play / Shuffle / Radio / Subscribe actions, Latest Release spotlight, expandable numbered Top Songs (+ See all), Albums, Singles & EPs, Videos, Featured On, circular Fans Might Also Like portraits, and inline expandable About bio (windowed LRU thumbnails, 0 KB RAM offscreen).",
+    "Artist Page Top Songs Layout & Metadata Fix: Top Songs now stretches full width with a dedicated Album column on wide rows (parsed from InnerTube flexColumns[1..]) and hides placeholder \"--:--\" durations when omitted.",
+    "Much Richer YouTube Music Search Results: fixed flat itemSectionRenderer parsing that previously dropped ~29 results on \"All\" searches, prioritized official studio songs over UGC/lyric videos, filtered out podcast episodes, fixed Artist Top Result hero detection and sub-track artist inheritance, and raised display caps (Top Songs 5, More Songs 16, Carousel 18) while keeping the 32-entry LRU thumbnail budget intact.",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
