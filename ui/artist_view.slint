@@ -1,0 +1,1032 @@
+import { Theme } from "theme.slint";
+import {
+    PlayIcon, PauseIcon, ShuffleIcon, RadioIcon, UserIcon, MusicNoteIcon, CheckIcon, PlusIcon,
+    CatMenuIcon, ChevronLeftIcon, ChevronRightIcon, CatHeadButtonShape
+} from "icons.slint";
+import {
+    TrackItem, ShelfCardItem, IconButton, PillButton, SquareShelfCard, StateBanner,
+    SectionHeading, PlaybackState
+} from "components.slint";
+import { HomeSkeleton } from "skeletons.slint";
+
+/// Horizontal square-card discography shelf (Albums, Singles & EPs, Featured On)
+/// with smooth wheel scrolling and 180ms animated chevron buttons.
+component ArtistCardCarousel inherits VerticalLayout {
+    in property <string> title: "";
+    in property <[ShelfCardItem]> cards: [];
+    in property <string> more-label: "";
+    callback open-card(string);
+    callback more-clicked();
+    callback scrolled(float);
+
+    property <length> scroll-x: 0px;
+
+    spacing: 12px;
+
+    HorizontalLayout {
+        alignment: space-between;
+        spacing: 12px;
+
+        SectionHeading {
+            title: root.title;
+            title-size: 20px;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+
+            if root.more-label != "" : PillButton {
+                text: root.more-label;
+                clicked => { root.more-clicked(); }
+            }
+
+            if shelf-clip.max-scroll > 2px : HorizontalLayout {
+                spacing: 6px;
+                alignment: end;
+
+                IconButton {
+                    label: "Slide " + root.title + " left";
+                    size: 32px;
+                    bordered: true;
+                    enabled: root.scroll-x < -2px;
+                    clicked => {
+                        root.scroll-x = min(0px, root.scroll-x + max(420px, shelf-clip.width * 0.72));
+                        root.scrolled(-root.scroll-x / 1px);
+                    }
+                    ChevronLeftIcon { tint: Theme.text-primary; }
+                }
+
+                IconButton {
+                    label: "Slide " + root.title + " right";
+                    size: 32px;
+                    bordered: true;
+                    enabled: root.scroll-x > -shelf-clip.max-scroll + 2px;
+                    clicked => {
+                        root.scroll-x = max(-shelf-clip.max-scroll, root.scroll-x - max(420px, shelf-clip.width * 0.72));
+                        root.scrolled(-root.scroll-x / 1px);
+                    }
+                    ChevronRightIcon { tint: Theme.text-primary; }
+                }
+            }
+        }
+    }
+
+    shelf-clip := Rectangle {
+        height: 244px;
+        clip: true;
+        background: transparent;
+        property <length> max-scroll: max(0px, shelf-row.preferred-width - self.width);
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            scroll-event(event) => {
+                if (event.delta-x != 0px && shelf-clip.max-scroll > 0px) {
+                    root.scroll-x = clamp(root.scroll-x + event.delta-x * 1.8, -shelf-clip.max-scroll, 0px);
+                    root.scrolled(-root.scroll-x / 1px);
+                    return accept;
+                }
+                return reject;
+            }
+
+            shelf-row := HorizontalLayout {
+                x: clamp(root.scroll-x, -shelf-clip.max-scroll, 0px);
+                y: 0px;
+                height: parent.height;
+                spacing: 14px;
+                alignment: start;
+                animate x { duration: 180ms; easing: ease-out; }
+
+                for card in root.cards : SquareShelfCard {
+                    item: card;
+                    card-width: 190px;
+                    clicked(id) => { root.open-card(id); }
+                }
+            }
+        }
+    }
+}
+
+/// Circular portrait card for Related Artists so artists read distinctly from square albums.
+component RelatedArtistCard inherits Rectangle {
+    in property <ShelfCardItem> item;
+    callback clicked(string);
+
+    width: 158px;
+    height: 214px;
+    border-radius: Theme.radius-md;
+    background: ta.has-hover ? Theme.bg-hover : transparent;
+    border-width: fs.has-focus ? 2px : 1px;
+    border-color: fs.has-focus
+        ? Theme.focus-ring
+        : (ta.has-hover ? Theme.border-glass : transparent);
+    clip: true;
+
+    accessible-role: button;
+    accessible-label: "Open artist " + root.item.title;
+
+    fs := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked(root.item.id);
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(root.item.id); }
+    }
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        alignment: start;
+
+        HorizontalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 128px;
+                height: 128px;
+                border-radius: 64px;
+                background: Theme.bg-elevated;
+                border-width: 1px;
+                border-color: ta.has-hover ? Theme.accent : Theme.border-glass;
+                clip: true;
+
+                if root.item.has-cover : Image {
+                    width: 100%;
+                    height: 100%;
+                    source: root.item.cover;
+                    image-fit: cover;
+                }
+
+                if !root.item.has-cover : HorizontalLayout {
+                    alignment: center;
+                    VerticalLayout {
+                        alignment: center;
+                        UserIcon {
+                            tint: Theme.accent;
+                            icon-size: 38px;
+                        }
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 2px;
+
+            Text {
+                text: root.item.title;
+                font-size: 13px;
+                font-weight: 700;
+                color: Theme.text-primary;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+
+            if root.item.subtitle != "" : Text {
+                text: root.item.subtitle;
+                font-size: 11px;
+                color: Theme.text-muted;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+/// Numbered Top Song row with hover play overlay, album metadata, duration, and cat context menu.
+component ArtistTopSongRow inherits Rectangle {
+    in property <TrackItem> item;
+    in property <int> rank: 1;
+    in property <bool> active: false;
+
+    callback play-clicked(string);
+    callback menu-clicked(string, length, length);
+    callback hovered(string);
+
+    height: 54px;
+    horizontal-stretch: 1;
+    border-radius: Theme.radius-sm;
+    background: root.active
+        ? Theme.bg-active
+        : (row-ta.has-hover ? Theme.bg-hover : transparent);
+    border-width: row-fs.has-focus ? 2px : (root.active ? 1px : 0px);
+    border-color: row-fs.has-focus
+        ? Theme.focus-ring
+        : (root.active ? Theme.accent : transparent);
+    clip: true;
+
+    accessible-role: button;
+    accessible-label: "Play " + root.item.title;
+
+    row-fs := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.play-clicked(root.item.id);
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    row-ta := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                root.menu-clicked(
+                    root.item.id,
+                    self.absolute-position.x + self.mouse-x,
+                    self.absolute-position.y + self.mouse-y
+                );
+            }
+        }
+        clicked => { root.play-clicked(root.item.id); }
+        changed has-hover => {
+            if (self.has-hover) {
+                root.hovered(root.item.id);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 12px;
+
+        // Rank number (turns into Play/Pause icon on hover or active)
+        Rectangle {
+            width: 22px;
+            background: transparent;
+
+            if !(row-ta.has-hover || root.active) : Text {
+                width: 100%;
+                height: 100%;
+                text: root.rank;
+                font-size: 12px;
+                font-weight: 600;
+                color: Theme.text-muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            if (row-ta.has-hover || root.active) : HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    if root.active && PlaybackState.is-playing : PauseIcon {
+                        tint: Theme.accent;
+                        icon-size: 13px;
+                    }
+                    if !(root.active && PlaybackState.is-playing) : PlayIcon {
+                        tint: root.active ? Theme.accent : Theme.text-primary;
+                        icon-size: 13px;
+                    }
+                }
+            }
+        }
+
+        // Cover art
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: 8px;
+                background: Theme.bg-elevated;
+                border-width: 1px;
+                border-color: root.active ? Theme.accent : Theme.border-subtle;
+                clip: true;
+
+                if root.item.has-cover : Image {
+                    width: 100%;
+                    height: 100%;
+                    source: root.item.cover;
+                    image-fit: cover;
+                }
+                if !root.item.has-cover : HorizontalLayout {
+                    alignment: center;
+                    VerticalLayout {
+                        alignment: center;
+                        MusicNoteIcon { tint: Theme.accent; icon-size: 16px; }
+                    }
+                }
+            }
+        }
+
+        // Title + Artist (plus inline Album on narrow widths)
+        VerticalLayout {
+            horizontal-stretch: 2;
+            min-width: 0px;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.item.title;
+                font-size: 13.5px;
+                font-weight: 600;
+                color: root.active ? Theme.accent : Theme.text-primary;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.item.artist != "" ? root.item.artist : root.item.subtitle;
+                font-size: 11.5px;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+        }
+
+        // Dedicated Album column for balanced editorial density across the wide row
+        if root.item.album != "" : Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: root.item.album;
+            font-size: 12px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        // Duration (hidden when InnerTube omits duration instead of showing "--:--")
+        if root.item.duration != "" && root.item.duration != "--:--" : Text {
+            text: root.item.duration;
+            font-size: 12px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+
+        // Context menu trigger
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: Theme.radius-pill;
+                background: menu-ta.has-hover ? Theme.bg-elevated : transparent;
+
+                menu-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.menu-clicked(
+                            root.item.id,
+                            self.absolute-position.x + self.mouse-x,
+                            self.absolute-position.y + self.mouse-y
+                        );
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    VerticalLayout {
+                        alignment: center;
+                        CatMenuIcon {
+                            tint: (menu-ta.has-hover || row-ta.has-hover || root.active)
+                                ? Theme.text-primary
+                                : Theme.text-muted;
+                            icon-size: 14px;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Complete, editorial Artist Page featuring circular portrait hero, Latest Release spotlight,
+/// numbered Top Songs, Albums, Singles & EPs, Videos, Featured On, circular Related Artists,
+/// and inline expandable About bio.
+export component ArtistView inherits VerticalLayout {
+    in property <string> artist-state: "loading";
+    in property <string> artist-error: "";
+    in property <string> artist-id: "";
+    in property <string> artist-name: "";
+    in property <string> artist-stats: "";
+    in property <string> artist-description: "";
+    in property <image> artist-avatar;
+    in property <bool> artist-has-avatar: false;
+    in property <bool> artist-subscribed: false;
+    in property <bool> is-authenticated: false;
+    in property <bool> artist-has-latest: false;
+    in property <ShelfCardItem> artist-latest-release;
+    in property <string> now-id: "";
+    in property <[TrackItem]> artist-top-songs: [];
+    in property <bool> artist-top-songs-expanded: false;
+    in property <bool> artist-can-expand-songs: false;
+    in property <bool> artist-has-more-songs: false;
+    in property <[ShelfCardItem]> artist-albums: [];
+    in property <[ShelfCardItem]> artist-singles: [];
+    in property <[TrackItem]> artist-videos: [];
+    in property <[ShelfCardItem]> artist-featured-on: [];
+    in property <[ShelfCardItem]> artist-related: [];
+
+    property <bool> bio-expanded: false;
+    property <length> related-scroll-x: 0px;
+
+    callback retry-load();
+    callback play-artist();
+    callback shuffle-artist();
+    callback radio-artist();
+    callback toggle-subscribe();
+    callback open-latest-release();
+    callback play-latest-release();
+    callback toggle-expand-top-songs();
+    callback open-all-artist-songs();
+    callback play-track(string);
+    callback open-track-menu(string, length, length);
+    callback hover-track(string);
+    callback open-card(string);
+    callback artist-shelf-scrolled(int, float);
+
+    spacing: 28px;
+    alignment: start;
+
+    changed artist-id => {
+        root.bio-expanded = false;
+        root.related-scroll-x = 0px;
+    }
+
+    if root.artist-state == "loading" : HomeSkeleton {}
+
+    if root.artist-state == "error" : StateBanner {
+        state: "error";
+        cat-kind: "yarn";
+        title: "Could not load artist";
+        message: root.artist-error;
+        action-label: "Retry";
+        action-clicked => { root.retry-load(); }
+    }
+
+    if root.artist-state == "ready" : VerticalLayout {
+        spacing: 30px;
+
+        // 1. Editorial Artist Hero (clean circular portrait + bold title + primary action row)
+        HorizontalLayout {
+            spacing: 24px;
+
+            Rectangle {
+                width: 148px;
+                height: 148px;
+                border-radius: 74px;
+                background: Theme.bg-elevated;
+                border-width: 1px;
+                border-color: Theme.border-glass;
+                clip: true;
+
+                if root.artist-has-avatar : Image {
+                    width: 100%;
+                    height: 100%;
+                    source: root.artist-avatar;
+                    image-fit: cover;
+                }
+
+                if !root.artist-has-avatar : HorizontalLayout {
+                    alignment: center;
+                    VerticalLayout {
+                        alignment: center;
+                        UserIcon {
+                            tint: Theme.accent;
+                            icon-size: 48px;
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                alignment: center;
+                spacing: 8px;
+
+                Text {
+                    text: root.artist-name != "" ? root.artist-name : "Artist";
+                    font-size: 34px;
+                    font-weight: 800;
+                    color: Theme.text-primary;
+                    wrap: word-wrap;
+                }
+
+                if root.artist-stats != "" : Text {
+                    text: root.artist-stats;
+                    font-size: 13px;
+                    font-weight: 500;
+                    color: Theme.text-muted;
+                    overflow: elide;
+                }
+
+                // Cohesive transport & follow action row
+                HorizontalLayout {
+                    padding-top: 6px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    // Play Top Songs
+                    Rectangle {
+                        height: 36px;
+                        border-radius: Theme.radius-pill;
+                        background: play-ta.has-hover ? Theme.accent-warm : Theme.play-circle-bg;
+
+                        play-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.play-artist(); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 18px;
+                            padding-right: 20px;
+                            spacing: 7px;
+                            alignment: center;
+
+                            VerticalLayout {
+                                alignment: center;
+                                PlayIcon { tint: Theme.play-circle-fg; icon-size: 14px; }
+                            }
+                            Text {
+                                text: "Play";
+                                font-size: 13px;
+                                font-weight: 700;
+                                color: Theme.play-circle-fg;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    // Shuffle
+                    Rectangle {
+                        height: 36px;
+                        border-radius: Theme.radius-pill;
+                        background: shuf-ta.has-hover ? Theme.bg-hover : Theme.bg-elevated;
+                        border-width: 1px;
+                        border-color: Theme.border-glass;
+
+                        shuf-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.shuffle-artist(); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 16px;
+                            spacing: 7px;
+                            alignment: center;
+
+                            VerticalLayout {
+                                alignment: center;
+                                ShuffleIcon { tint: Theme.text-primary; icon-size: 14px; }
+                            }
+                            Text {
+                                text: "Shuffle";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    // Artist Radio
+                    Rectangle {
+                        height: 36px;
+                        border-radius: Theme.radius-pill;
+                        background: radio-ta.has-hover ? Theme.bg-hover : Theme.bg-elevated;
+                        border-width: 1px;
+                        border-color: Theme.border-glass;
+
+                        radio-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.radio-artist(); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 16px;
+                            spacing: 7px;
+                            alignment: center;
+
+                            VerticalLayout {
+                                alignment: center;
+                                RadioIcon { tint: Theme.text-primary; icon-size: 14px; }
+                            }
+                            Text {
+                                text: "Radio";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    // Follow / Subscribed (when signed in)
+                    if root.is-authenticated : Rectangle {
+                        height: 36px;
+                        border-radius: Theme.radius-pill;
+                        background: root.artist-subscribed
+                            ? Theme.bg-active
+                            : (sub-ta.has-hover ? Theme.bg-hover : Theme.bg-elevated);
+                        border-width: 1px;
+                        border-color: root.artist-subscribed ? Theme.accent : Theme.border-glass;
+
+                        sub-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.toggle-subscribe(); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 16px;
+                            spacing: 6px;
+                            alignment: center;
+
+                            VerticalLayout {
+                                alignment: center;
+                                if root.artist-subscribed : CheckIcon {
+                                    tint: Theme.accent;
+                                    icon-size: 13px;
+                                }
+                                if !root.artist-subscribed : PlusIcon {
+                                    tint: Theme.text-primary;
+                                    icon-size: 13px;
+                                }
+                            }
+                            Text {
+                                text: root.artist-subscribed ? "Subscribed" : "Subscribe";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: root.artist-subscribed ? Theme.accent : Theme.text-primary;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Asymmetric Showcase: Latest Release Spotlight (Left) + Top Songs (Right)
+        if root.artist-has-latest || root.artist-top-songs.length > 0 : HorizontalLayout {
+            spacing: 24px;
+
+            // Left: Newest Album / Latest Release Spotlight
+            if root.artist-has-latest : VerticalLayout {
+                width: 318px;
+                horizontal-stretch: 0;
+                spacing: 12px;
+                alignment: start;
+
+                SectionHeading {
+                    title: "Latest Release";
+                    title-size: 20px;
+                }
+
+                Rectangle {
+                    border-radius: Theme.radius-lg;
+                    background: latest-ta.has-hover ? Theme.bg-active : Theme.bg-elevated;
+                    border-width: 1px;
+                    border-color: latest-ta.has-hover ? Theme.accent : Theme.border-glass;
+                    clip: true;
+                    animate background { duration: 180ms; easing: ease-out; }
+
+                    latest-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-latest-release(); }
+                    }
+
+                    HorizontalLayout {
+                        padding: 14px;
+                        spacing: 14px;
+
+                        // 112x112 Release Artwork with subtle hover play badge
+                        Rectangle {
+                            width: 112px;
+                            height: 112px;
+                            border-radius: Theme.radius-md;
+                            background: Theme.bg-canvas;
+                            border-width: 1px;
+                            border-color: Theme.border-subtle;
+                            clip: true;
+
+                            if root.artist-latest-release.has-cover : Image {
+                                width: 100%;
+                                height: 100%;
+                                source: root.artist-latest-release.cover;
+                                image-fit: cover;
+                            }
+
+                            if !root.artist-latest-release.has-cover : HorizontalLayout {
+                                alignment: center;
+                                VerticalLayout {
+                                    alignment: center;
+                                    MusicNoteIcon { tint: Theme.accent; icon-size: 30px; }
+                                }
+                            }
+
+                            if latest-ta.has-hover : Rectangle {
+                                background: Theme.bg-scrim;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        if Theme.cat-icons : Rectangle {
+                                            width: 40px;
+                                            height: 40px;
+                                            CatHeadButtonShape {
+                                                icon-size: 40px;
+                                                fill-color: Theme.play-circle-bg;
+                                            }
+                                            HorizontalLayout {
+                                                y: 4px;
+                                                height: parent.height - 4px;
+                                                alignment: center;
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    PlayIcon { tint: Theme.play-circle-fg; icon-size: 14px; }
+                                                }
+                                            }
+                                        }
+                                        if !Theme.cat-icons : Rectangle {
+                                            width: 38px;
+                                            height: 38px;
+                                            border-radius: Theme.radius-pill;
+                                            background: Theme.play-circle-bg;
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    PlayIcon { tint: Theme.play-circle-fg; icon-size: 14px; }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Metadata + Play / Open actions
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            alignment: space-between;
+                            spacing: 6px;
+
+                            VerticalLayout {
+                                spacing: 4px;
+
+                                Text {
+                                    text: root.artist-latest-release.title;
+                                    font-size: 15px;
+                                    font-weight: 700;
+                                    color: Theme.text-primary;
+                                    wrap: word-wrap;
+                                    max-height: 44px;
+                                    overflow: elide;
+                                }
+
+                                if root.artist-latest-release.subtitle != "" : Text {
+                                    text: root.artist-latest-release.subtitle;
+                                    font-size: 12px;
+                                    color: Theme.text-muted;
+                                    overflow: elide;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: start;
+
+                                PillButton {
+                                    text: "Play";
+                                    primary: true;
+                                    clicked => { root.play-latest-release(); }
+                                }
+
+                                PillButton {
+                                    text: "View";
+                                    clicked => { root.open-latest-release(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Right: Numbered Top Songs list
+            if root.artist-top-songs.length > 0 : VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                spacing: 12px;
+                alignment: start;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    spacing: 10px;
+
+                    SectionHeading {
+                        title: "Top Songs";
+                        title-size: 20px;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: end;
+
+                        if root.artist-can-expand-songs : PillButton {
+                            text: root.artist-top-songs-expanded ? "Show less" : "Show more";
+                            clicked => { root.toggle-expand-top-songs(); }
+                        }
+
+                        if root.artist-has-more-songs : PillButton {
+                            text: "See all";
+                            clicked => { root.open-all-artist-songs(); }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 4px;
+
+                    for song[idx] in root.artist-top-songs : ArtistTopSongRow {
+                        item: song;
+                        rank: idx + 1;
+                        active: root.now-id == song.id;
+                        play-clicked(id) => { root.play-track(id); }
+                        menu-clicked(id, ax, ay) => { root.open-track-menu(id, ax, ay); }
+                        hovered(id) => { root.hover-track(id); }
+                    }
+                }
+            }
+        }
+
+        // 3. Albums Discography
+        if root.artist-albums.length > 0 : ArtistCardCarousel {
+            title: "Albums";
+            cards: root.artist-albums;
+            open-card(id) => { root.open-card(id); }
+            scrolled(x) => { root.artist-shelf-scrolled(0, x); }
+        }
+
+        // 4. Singles & EPs
+        if root.artist-singles.length > 0 : ArtistCardCarousel {
+            title: "Singles & EPs";
+            cards: root.artist-singles;
+            open-card(id) => { root.open-card(id); }
+            scrolled(x) => { root.artist-shelf-scrolled(1, x); }
+        }
+
+        // 5. Music Videos (when present)
+        if root.artist-videos.length > 0 : VerticalLayout {
+            spacing: 12px;
+
+            SectionHeading {
+                title: "Videos";
+                title-size: 20px;
+            }
+
+            VerticalLayout {
+                spacing: 4px;
+
+                for vid[idx] in root.artist-videos : ArtistTopSongRow {
+                    item: vid;
+                    rank: idx + 1;
+                    active: root.now-id == vid.id;
+                    play-clicked(id) => { root.play-track(id); }
+                    menu-clicked(id, ax, ay) => { root.open-track-menu(id, ax, ay); }
+                    hovered(id) => { root.hover-track(id); }
+                }
+            }
+        }
+
+        // 6. Featured On / Playlists
+        if root.artist-featured-on.length > 0 : ArtistCardCarousel {
+            title: "Featured On";
+            cards: root.artist-featured-on;
+            open-card(id) => { root.open-card(id); }
+            scrolled(x) => { root.artist-shelf-scrolled(2, x); }
+        }
+
+        // 7. Fans Might Also Like (Circular Related Artist Portraits)
+        if root.artist-related.length > 0 : VerticalLayout {
+            spacing: 12px;
+
+            HorizontalLayout {
+                alignment: space-between;
+
+                SectionHeading {
+                    title: "Fans Might Also Like";
+                    title-size: 20px;
+                }
+
+                if rel-clip.max-scroll > 2px : HorizontalLayout {
+                    spacing: 6px;
+                    alignment: end;
+
+                    IconButton {
+                        label: "Slide related artists left";
+                        size: 32px;
+                        bordered: true;
+                        enabled: root.related-scroll-x < -2px;
+                        clicked => {
+                            root.related-scroll-x = min(0px, root.related-scroll-x + max(420px, rel-clip.width * 0.72));
+                            root.artist-shelf-scrolled(3, -root.related-scroll-x / 1px);
+                        }
+                        ChevronLeftIcon { tint: Theme.text-primary; }
+                    }
+
+                    IconButton {
+                        label: "Slide related artists right";
+                        size: 32px;
+                        bordered: true;
+                        enabled: root.related-scroll-x > -rel-clip.max-scroll + 2px;
+                        clicked => {
+                            root.related-scroll-x = max(-rel-clip.max-scroll, root.related-scroll-x - max(420px, rel-clip.width * 0.72));
+                            root.artist-shelf-scrolled(3, -root.related-scroll-x / 1px);
+                        }
+                        ChevronRightIcon { tint: Theme.text-primary; }
+                    }
+                }
+            }
+
+            rel-clip := Rectangle {
+                height: 218px;
+                clip: true;
+                background: transparent;
+                property <length> max-scroll: max(0px, rel-row.preferred-width - self.width);
+
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    scroll-event(event) => {
+                        if (event.delta-x != 0px && rel-clip.max-scroll > 0px) {
+                            root.related-scroll-x = clamp(root.related-scroll-x + event.delta-x * 1.8, -rel-clip.max-scroll, 0px);
+                            root.artist-shelf-scrolled(3, -root.related-scroll-x / 1px);
+                            return accept;
+                        }
+                        return reject;
+                    }
+
+                    rel-row := HorizontalLayout {
+                        x: clamp(root.related-scroll-x, -rel-clip.max-scroll, 0px);
+                        y: 0px;
+                        height: parent.height;
+                        spacing: 12px;
+                        alignment: start;
+                        animate x { duration: 180ms; easing: ease-out; }
+
+                        for rel in root.artist-related : RelatedArtistCard {
+                            item: rel;
+                            clicked(id) => { root.open-card(id); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 8. About Bio (editorial measure <= 720px, inline expand/collapse without modal)
+        if root.artist-description != "" : VerticalLayout {
+            spacing: 10px;
+            alignment: start;
+
+            SectionHeading {
+                title: "About";
+                title-size: 20px;
+            }
+
+            Rectangle {
+                border-radius: Theme.radius-lg;
+                background: Theme.bg-elevated;
+                border-width: 1px;
+                border-color: Theme.border-glass;
+                clip: true;
+
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    Text {
+                        max-width: 720px;
+                        text: root.artist-description;
+                        font-size: 13px;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                        max-height: root.bio-expanded ? 900px : 74px;
+                        overflow: elide;
+                    }
+
+                    HorizontalLayout {
+                        alignment: start;
+                        PillButton {
+                            text: root.bio-expanded ? "Show less" : "Read more";
+                            clicked => { root.bio-expanded = !root.bio-expanded; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

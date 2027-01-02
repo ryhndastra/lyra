@@ -41,6 +41,7 @@ export component BottomPlayerBar inherits Rectangle {
     callback set-volume(float);
     callback toggle-drawer(string);
     callback toggle-lyrics-stage();
+    callback open-now-artist();
 
     height: 88px;
     background: Theme.bg-bar;
@@ -215,12 +216,32 @@ export component BottomPlayerBar inherits Rectangle {
                                 color: Theme.text-primary;
                                 overflow: elide;
                             }
-                            Text {
-                                text: root.is-buffering ? "Loading audio stream..." : root.now-subtitle;
-                                font-size: 12px;
-                                font-weight: root.is-buffering ? 600 : 400;
-                                color: root.is-buffering ? Theme.accent : Theme.text-muted;
-                                overflow: elide;
+                            Rectangle {
+                                height: 18px;
+                                background: transparent;
+                                artist-sub-ta := TouchArea {
+                                    enabled: root.now-id != "" && !root.is-buffering;
+                                    mouse-cursor: self.enabled ? pointer : default;
+                                    clicked => {
+                                        if (root.now-id != "" && !root.is-buffering) {
+                                            root.open-now-artist();
+                                        }
+                                    }
+                                }
+                                Text {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text: root.is-buffering ? "Loading audio stream..." : root.now-subtitle;
+                                    font-size: 12px;
+                                    font-weight: root.is-buffering ? 600 : 400;
+                                    color: root.is-buffering
+                                        ? Theme.accent
+                                        : (artist-sub-ta.has-hover && root.now-id != ""
+                                            ? Theme.text-primary
+                                            : Theme.text-muted);
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
                             }
                         }
                     }

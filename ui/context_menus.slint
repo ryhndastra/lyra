@@ -2,7 +2,7 @@ import { Theme } from "theme.slint";
 import {
     SearchIcon, HistoryClockIcon, MusicNoteIcon, CatPawIcon, SkipNextIcon, QueueIcon,
     HeartIcon, ThumbsDownIcon, HideIcon, PinIcon, DownloadIcon, TrashIcon, PlusIcon,
-    PlayIcon, ShuffleIcon, ExternalArrowIcon, ChevronRightIcon
+    PlayIcon, ShuffleIcon, ExternalArrowIcon, ChevronRightIcon, UserIcon
 } from "icons.slint";
 import {
     PlaylistNavItem, SearchSuggestionQueryItem, SearchSuggestionEntityItem, PillButton
@@ -214,6 +214,7 @@ export component TrackContextMenu inherits Rectangle {
     callback open-account-settings();
     callback toggle-like();
     callback toggle-dislike();
+    callback go-to-artist();
     callback hide-song();
     callback hide-artist();
     callback add-to-playlist(string);
@@ -289,6 +290,12 @@ export component TrackContextMenu inherits Rectangle {
                     filled: root.disliked;
                     icon-size: 14px;
                 }
+            }
+
+            if root.artist != "" : ContextMenuRow {
+                label: "Go to artist";
+                clicked => { root.go-to-artist(); }
+                UserIcon { tint: Theme.accent; icon-size: 14px; }
             }
 
             ContextMenuRow {

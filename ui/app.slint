@@ -15,6 +15,7 @@ import { RightDrawer } from "drawer.slint";
 import { BottomPlayerBar } from "player_bar.slint";
 import { HomeView, SearchView, ExploreView } from "views.slint";
 import { CollectionView } from "collection_view.slint";
+import { ArtistView } from "artist_view.slint";
 import { SettingsModal } from "settings_view.slint";
 import { WhatsNewModal } from "whats_new_modal.slint";
 import { LibraryView, DownloadsView } from "library_views.slint";
@@ -333,6 +334,28 @@ export component AppWindow inherits Window {
     in property <[TrackItem]> collection-tracks: [];
     in property <int> collection-page: 1;
     in property <int> collection-total-pages: 1;
+
+    // Dedicated Artist Page state
+    in property <string> artist-state: "loading";
+    in property <string> artist-error: "";
+    in property <string> artist-id: "";
+    in property <string> artist-name: "";
+    in property <string> artist-stats: "";
+    in property <string> artist-description: "";
+    in property <image> artist-avatar;
+    in property <bool> artist-has-avatar: false;
+    in property <bool> artist-subscribed: false;
+    in property <bool> artist-has-latest: false;
+    in property <ShelfCardItem> artist-latest-release;
+    in property <[TrackItem]> artist-top-songs: [];
+    in property <bool> artist-top-songs-expanded: false;
+    in property <bool> artist-can-expand-songs: false;
+    in property <bool> artist-has-more-songs: false;
+    in property <[ShelfCardItem]> artist-albums: [];
+    in property <[ShelfCardItem]> artist-singles: [];
+    in property <[TrackItem]> artist-videos: [];
+    in property <[ShelfCardItem]> artist-featured-on: [];
+    in property <[ShelfCardItem]> artist-related: [];
     in property <[TrackItem]> collection-suggestions: [];
     in property <bool> collection-suggestions-loading: false;
 
@@ -535,6 +558,17 @@ export component AppWindow inherits Window {
     callback refresh-collection-suggestions();
     callback collection-prev-page();
     callback collection-next-page();
+    callback play-artist();
+    callback shuffle-artist();
+    callback radio-artist();
+    callback toggle-artist-subscribe();
+    callback open-artist-latest-release();
+    callback play-artist-latest-release();
+    callback toggle-artist-expand-songs();
+    callback open-all-artist-songs();
+    callback artist-shelf-scrolled(int, float);
+    callback open-now-artist();
+    callback menu-go-to-artist();
     callback open-track-menu(string);
     callback close-track-menu();
     callback menu-play-next();
@@ -1005,6 +1039,64 @@ export component AppWindow inherits Window {
                                 hover-track(id) => { root.hover-track(id); }
                             }
 
+                            if root.active-view == "artist" : ArtistView {
+                                artist-state: root.artist-state;
+                                artist-error: root.artist-error;
+                                artist-id: root.artist-id;
+                                artist-name: root.artist-name;
+                                artist-stats: root.artist-stats;
+                                artist-description: root.artist-description;
+                                artist-avatar: root.artist-avatar;
+                                artist-has-avatar: root.artist-has-avatar;
+                                artist-subscribed: root.artist-subscribed;
+                                is-authenticated: root.is-authenticated;
+                                artist-has-latest: root.artist-has-latest;
+                                artist-latest-release: root.artist-latest-release;
+                                now-id: root.now-id;
+                                artist-top-songs: root.artist-top-songs;
+                                artist-top-songs-expanded: root.artist-top-songs-expanded;
+                                artist-can-expand-songs: root.artist-can-expand-songs;
+                                artist-has-more-songs: root.artist-has-more-songs;
+                                artist-albums: root.artist-albums;
+                                artist-singles: root.artist-singles;
+                                artist-videos: root.artist-videos;
+                                artist-featured-on: root.artist-featured-on;
+                                artist-related: root.artist-related;
+                                retry-load => { root.retry-load(); }
+                                play-artist => {
+                                    root-fs.focus();
+                                    root.play-artist();
+                                }
+                                shuffle-artist => {
+                                    root-fs.focus();
+                                    root.shuffle-artist();
+                                }
+                                radio-artist => {
+                                    root-fs.focus();
+                                    root.radio-artist();
+                                }
+                                toggle-subscribe => { root.toggle-artist-subscribe(); }
+                                open-latest-release => { root.open-artist-latest-release(); }
+                                play-latest-release => {
+                                    root-fs.focus();
+                                    root.play-artist-latest-release();
+                                }
+                                toggle-expand-top-songs => { root.toggle-artist-expand-songs(); }
+                                open-all-artist-songs => { root.open-all-artist-songs(); }
+                                play-track(id) => {
+                                    root-fs.focus();
+                                    root.play-track(id);
+                                }
+                                open-track-menu(id, ax, ay) => {
+                                    root.menu-anchor-x = ax;
+                                    root.menu-anchor-y = ay;
+                                    root.open-track-menu(id);
+                                }
+                                hover-track(id) => { root.hover-track(id); }
+                                open-card(id) => { root.open-shelf-card(id); }
+                                artist-shelf-scrolled(idx, px) => { root.artist-shelf-scrolled(idx, px); }
+                            }
+
                             if root.active-view == "collection" : CollectionView {
                                 collection-state: root.collection-state;
                                 collection-error: root.collection-error;
@@ -1365,6 +1457,10 @@ export component AppWindow inherits Window {
                 root-fs.focus();
                 root.toggle-lyrics-stage();
             }
+            open-now-artist => {
+                root-fs.focus();
+                root.open-now-artist();
+            }
         }
         }
 
@@ -1457,6 +1553,7 @@ export component AppWindow inherits Window {
             open-account-settings => { root.open-settings-modal("account"); }
             toggle-like => { root.menu-toggle-like(); }
             toggle-dislike => { root.menu-toggle-dislike(); }
+            go-to-artist => { root.menu-go-to-artist(); }
             hide-song => { root.menu-hide-song(); }
             hide-artist => { root.menu-hide-artist(); }
             add-to-playlist(pid) => { root.menu-add-to-playlist(pid); }
