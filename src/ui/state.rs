@@ -15,7 +15,7 @@ pub const MIXES_PAGE_SIZE: usize = MIXES_COLS * MIXES_ROWS; // 12 tracks per she
 pub const HOME_CARD_SHELF_LIMIT: usize = 9; // 9 cards per Home carousel (9*210=1890px overflows 1080p for < > chevrons while keeping Slint widget RAM tight)
 pub const MAX_HOME_CARD_SHELVES: usize = 6; // 1 Listen again + up to 5 extra dynamic shelves (caps mounted Slint widgets cleanly)
 pub const EXPLORE_CARD_SHELF_LIMIT: usize = 9; // up to 9 cards per Explore carousel
-pub const SEARCH_CARD_SHELF_LIMIT: usize = 9; // up to 9 cards in Search carousel
+pub const SEARCH_CARD_SHELF_LIMIT: usize = 18; // up to 18 cards in Search carousel (windowed thumbs)
 pub const COLLECTION_PAGE_SIZE: usize = 16; // 16 tracks + 12 suggestions + 1 hero cover = 29 <= 29 LRU budget
 pub const COLLECTION_SUGGESTIONS_LIMIT: usize = 12; // 12 dynamic random playlist suggestions
 pub const CARD_SHELF_FETCH_WINDOW: usize = 8; // max 8 horizontally visible cards fetch thumbs at once
@@ -395,6 +395,7 @@ pub struct ShellState {
     pub live_explore_tracks_title: String,
     pub live_search_tracks: Vec<Track>,
     pub live_search_cards: Vec<ShelfCard>,
+    pub live_search_top_is_card: bool,
     pub suggestions_open: bool,
     pub suggestions_input: String,
     pub suggestions_debounce_gen: u64,
@@ -410,6 +411,14 @@ pub struct ShellState {
     pub collection_suggestions_loading: bool,
     pub collection_filter: String,
     pub collection_page: usize,
+
+    // Dedicated Artist Page state
+    pub artist_state: String,
+    pub artist_error: String,
+    pub artist_browse_id: String,
+    pub live_artist: Option<crate::innertube::ArtistDetail>,
+    pub artist_top_songs_expanded: bool,
+    pub artist_shelf_scroll_px: std::collections::HashMap<usize, f32>,
 
     // Floating Track & Playlist Context Menu state
     pub track_menu_track: Option<Track>,
@@ -565,6 +574,7 @@ impl ShellState {
             live_explore_tracks_title: "Trending & top songs".to_string(),
             live_search_tracks: Vec::new(),
             live_search_cards: Vec::new(),
+            live_search_top_is_card: false,
             suggestions_open: false,
             suggestions_input: String::new(),
             suggestions_debounce_gen: 0,
@@ -580,6 +590,12 @@ impl ShellState {
             collection_suggestions_loading: false,
             collection_filter: String::new(),
             collection_page: 1,
+            artist_state: "loading".to_string(),
+            artist_error: String::new(),
+            artist_browse_id: String::new(),
+            live_artist: None,
+            artist_top_songs_expanded: false,
+            artist_shelf_scroll_px: std::collections::HashMap::new(),
             track_menu_track: None,
             playlist_menu_id: None,
             rename_playlist_id: None,
@@ -1007,6 +1023,14 @@ impl ShellState {
         {
             return Some(t.clone());
         }
+        if let Some(art) = &self.live_artist {
+            if let Some(t) = art.top_songs.iter().find(|t| t.video_id == id) {
+                return Some(t.clone());
+            }
+            if let Some(t) = art.videos.iter().find(|t| t.video_id == id) {
+                return Some(t.clone());
+            }
+        }
         if let Some(t) = self
             .live_collection_suggestions
             .iter()
@@ -1195,6 +1219,17 @@ impl ShellState {
 
     pub fn next_queue_video_id(&self) -> Option<String> {
         self.queue.next_video_id()
+    }
+
+    /// Transitions cleanly into the dedicated Artist Page loading state.
+    pub fn start_loading_artist(&mut self, browse_id: String) {
+        self.artist_browse_id = browse_id;
+        self.artist_state = "loading".to_string();
+        self.artist_error.clear();
+        self.live_artist = None;
+        self.artist_top_songs_expanded = false;
+        self.artist_shelf_scroll_px.clear();
+        self.history.navigate("artist");
     }
 
     /// Returns available playlist choices (`(browse_id, title)`) for Auto-Vibe rule mapping.

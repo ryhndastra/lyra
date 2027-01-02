@@ -366,19 +366,12 @@ fn wire_search(app: &AppWindow, ctx: &UiCtx) {
                     card
                 };
                 if let Some(card) = maybe_card {
-                    // Artist channels (`UC...`) work best via Search, while albums/playlists
-                    // (`MPREb...` / `VL...` / `PL...`) open directly via `OpenCollection`.
-                    if card.id.starts_with("UC") {
-                        let q = card.title.clone();
-                        app.set_search_query(SharedString::from(&q));
+                    if crate::innertube::is_artist_browse_id(&card.id) {
                         let mut s = c.state.borrow_mut();
-                        s.submitted_query = q.clone();
-                        s.history.navigate("search");
-                        s.content_state = "loading".to_string();
-                        let _ = c.cmd_tx.send(AppCommand::Search {
-                            query: q,
-                            filter: SearchFilter::All,
-                        });
+                        s.start_loading_artist(card.id.clone());
+                        let _ = c
+                            .cmd_tx
+                            .send(AppCommand::OpenArtist { browse_id: card.id });
                     } else {
                         let mut s = c.state.borrow_mut();
                         s.collection_browse_id = card.id.clone();
@@ -471,6 +464,7 @@ fn wire_search(app: &AppWindow, ctx: &UiCtx) {
                 s.submitted_query.clear();
                 s.live_search_tracks.clear();
                 s.live_search_cards.clear();
+                s.live_search_top_is_card = false;
                 app.set_search_query(SharedString::from(""));
             }
             c.sync(&app);
@@ -1077,6 +1071,11 @@ fn wire_shelves_and_playback(app: &AppWindow, ctx: &UiCtx) {
                             });
                         }
                     }
+                } else if crate::innertube::is_artist_browse_id(card_id.as_str()) {
+                    s.start_loading_artist(card_id.to_string());
+                    let _ = c.cmd_tx.send(AppCommand::OpenArtist {
+                        browse_id: card_id.to_string(),
+                    });
                 } else {
                     s.collection_browse_id = card_id.to_string();
                     s.collection_state = "loading".to_string();
@@ -1352,6 +1351,261 @@ fn wire_shelves_and_playback(app: &AppWindow, ctx: &UiCtx) {
         }
     });
 
+    // Dedicated Artist Page actions
+    let weak = app.as_weak();
+    let c = ctx.clone();
+    app.on_play_artist(move || {
+        if let Some(app) = weak.upgrade() {
+            {
+                let mut s = c.state.borrow_mut();
+                if let Some(art) = s.live_artist.clone() {
+                    if !art.top_songs.is_empty() {
+                        if let Some(first) = s.play_track_list(art.top_songs, 0)
+                            && !s.preview_enabled
+                        {
+                            let _ = c.cmd_tx.send(AppCommand::PlayTrack { track: first });
+                            if let Some(next_id) = s.next_queue_video_id() {
+                                let _ = c
+                                    .cmd_tx
+                                    .send(AppCommand::PrefetchTrack { video_id: next_id });
+                            }
+                            if let Some(seed) = s.take_autoplay_seed_if_needed() {
+                                let _ = c.cmd_tx.send(s.autoplay_command_for_seed(seed));
+                            }
+                        }
+                    } else if let Some(pl) = art.shuffle_playlist_id.or(art.top_songs_browse_id) {
+                        let _ = c.cmd_tx.send(AppCommand::PlayCollectionNow {
+                            browse_id: pl,
+                            shuffle: false,
+                        });
+                    }
+                }
+            }
+            c.sync(&app);
+        }
+    });
+
+    let weak = app.as_weak();
+    let c = ctx.clone();
+    app.on_shuffle_artist(move || {
+        if let Some(app) = weak.upgrade() {
+            {
+                let mut s = c.state.borrow_mut();
+                if let Some(art) = s.live_artist.clone() {
+                    if !art.top_songs.is_empty() {
+                        if !s.queue.is_shuffle() {
+                            s.queue.toggle_shuffle();
+                        }
+                        if let Some(first) = s.play_track_list(art.top_songs, 0)
+                            && !s.preview_enabled
+                        {
+                            let _ = c.cmd_tx.send(AppCommand::PlayTrack { track: first });
+                            if let Some(next_id) = s.next_queue_video_id() {
+                                let _ = c
+                                    .cmd_tx
+                                    .send(AppCommand::PrefetchTrack { video_id: next_id });
+                            }
+                            if let Some(seed) = s.take_autoplay_seed_if_needed() {
+                                let _ = c.cmd_tx.send(s.autoplay_command_for_seed(seed));
+                            }
+                        }
+                    } else if let Some(pl) = art.shuffle_playlist_id.or(art.top_songs_browse_id) {
+                        let _ = c.cmd_tx.send(AppCommand::PlayCollectionNow {
+                            browse_id: pl,
+                            shuffle: true,
+                        });
+                    }
+                }
+            }
+            c.sync(&app);
+        }
+    });
+
+    let weak = app.as_weak();
+    let c = ctx.clone();
+    app.on_radio_artist(move || {
+        if let Some(app) = weak.upgrade() {
+            {
+                let mut s = c.state.borrow_mut();
+                if let Some(art) = s.live_artist.clone() {
+                    if let Some(radio_pl) = art.radio_playlist_id {
+                        let _ = c.cmd_tx.send(AppCommand::PlayCollectionNow {
+                            browse_id: radio_pl,
+                            shuffle: false,
+                        });
+                    } else if let Some(first_song) = art.top_songs.first().cloned() {
+                        s.queue.play_single(first_song.clone());
+                        s.select_track(first_song.clone());
+                        let _ = c.cmd_tx.send(AppCommand::PlayTrack {
+                            track: first_song.clone(),
+                        });
+                        let _ = c.cmd_tx.send(AppCommand::LoadAutoplayRadio {
+                            seed_video_id: first_song.video_id,
+                        });
+                    }
+                }
+            }
+            c.sync(&app);
+        }
+    });
+
+    let weak = app.as_weak();
+    let c = ctx.clone();
+    app.on_toggle_artist_subscribe(move || {
+        if let Some(app) = weak.upgrade() {
+            {
+                let mut s = c.state.borrow_mut();
+                if let Some(art) = s.live_artist.as_mut() {
+                    let next = !art.subscribed;
+                    let channel_id = art.channel_id.clone();
+                    art.subscribed = next;
+                    let _ = c.cmd_tx.send(AppCommand::SetArtistSubscribed {
+                        channel_id,
+                        subscribe: next,
+                    });
+                }
+            }
+            c.sync(&app);
+        }
+    });
+
+    let weak = app.as_weak();
+    let c = ctx.clone();
+    app.on_open_artist_latest_release(move || {
+        if let Some(app) = weak.upgrade() {
+            let latest_id = {
+                let s = c.state.borrow();
+                s.live_artist
+                    .as_ref()
+                    .and_then(|a| a.latest_release.as_ref())
+                    .map(|c| c.id.clone())
+            };
+            if let Some(browse_id) = latest_id {
+                {
+                    let mut s = c.state.borrow_mut();
+                    s.collection_browse_id = browse_id.clone();
+                    s.collection_state = "loading".to_string();
+                    s.collection_error.clear();
+                    s.collection_filter.clear();
+                    s.collection_page = 1;
+                    s.live_collection = None;
+                    s.history.navigate("collection");
+                    let _ = c.cmd_tx.send(AppCommand::OpenCollection { browse_id });
+                }
+                c.sync(&app);
+            }
+        }
+    });
+
+    let weak = app.as_weak();
+    let c = ctx.clone();
+    app.on_play_artist_latest_release(move || {
+        if let Some(app) = weak.upgrade() {
+            let latest_id = {
+                let s = c.state.borrow();
+                s.live_artist
+                    .as_ref()
+                    .and_then(|a| a.latest_release.as_ref())
+                    .map(|c| c.id.clone())
+            };
+            if let Some(browse_id) = latest_id {
+                let _ = c.cmd_tx.send(AppCommand::PlayCollectionNow {
+                    browse_id,
+                    shuffle: false,
+                });
+                c.sync(&app);
+            }
+        }
+    });
+
+    let weak = app.as_weak();
+    let c = ctx.clone();
+    app.on_toggle_artist_expand_songs(move || {
+        if let Some(app) = weak.upgrade() {
+            {
+                let mut s = c.state.borrow_mut();
+                s.artist_top_songs_expanded = !s.artist_top_songs_expanded;
+            }
+            c.sync(&app);
+        }
+    });
+
+    let weak = app.as_weak();
+    let c = ctx.clone();
+    app.on_open_all_artist_songs(move || {
+        if let Some(app) = weak.upgrade() {
+            let browse_id = {
+                let s = c.state.borrow();
+                s.live_artist
+                    .as_ref()
+                    .and_then(|a| a.top_songs_browse_id.clone())
+            };
+            if let Some(browse_id) = browse_id {
+                {
+                    let mut s = c.state.borrow_mut();
+                    s.collection_browse_id = browse_id.clone();
+                    s.collection_state = "loading".to_string();
+                    s.collection_error.clear();
+                    s.collection_filter.clear();
+                    s.collection_page = 1;
+                    s.live_collection = None;
+                    s.history.navigate("collection");
+                    let _ = c.cmd_tx.send(AppCommand::OpenCollection { browse_id });
+                }
+                c.sync(&app);
+            }
+        }
+    });
+
+    let weak = app.as_weak();
+    let c = ctx.clone();
+    app.on_artist_shelf_scrolled(move |idx, px| {
+        if let Some(app) = weak.upgrade()
+            && let Ok(slot) = usize::try_from(idx)
+        {
+            let should_sync = {
+                let mut s = c.state.borrow_mut();
+                let next = px.max(0.0);
+                let prev = s
+                    .artist_shelf_scroll_px
+                    .get(&slot)
+                    .copied()
+                    .unwrap_or(0.0);
+                if (next - prev).abs() >= 140.0 || (next < 2.0 && prev >= 140.0) {
+                    s.artist_shelf_scroll_px.insert(slot, next);
+                    true
+                } else {
+                    false
+                }
+            };
+            if should_sync {
+                c.sync(&app);
+            }
+        }
+    });
+
+    let weak = app.as_weak();
+    let c = ctx.clone();
+    app.on_open_now_artist(move || {
+        if let Some(app) = weak.upgrade() {
+            let artist_name = {
+                let s = c.state.borrow();
+                s.now_track
+                    .as_ref()
+                    .and_then(|t| t.artists.first().cloned())
+                    .filter(|a| !a.trim().is_empty())
+            };
+            if let Some(name) = artist_name {
+                {
+                    let mut s = c.state.borrow_mut();
+                    s.start_loading_artist(String::new());
+                    let _ = c.cmd_tx.send(AppCommand::OpenArtistByName { name });
+                }
+                c.sync(&app);
+            }
+        }
+    });
+
     let weak = app.as_weak();
     let c = ctx.clone();
     app.on_refresh_collection_suggestions(move || {
@@ -1509,6 +1763,28 @@ fn wire_shelves_and_playback(app: &AppWindow, ctx: &UiCtx) {
                         let _ = c.cmd_tx.send(AppCommand::UpdateConfig(Box::new(s.config.clone())));
                     }
                     s.status_notice = format!("Hidden \"{}\" from recommendations.", track.title);
+                }
+            }
+            c.sync(&app);
+        }
+    });
+
+    let weak = app.as_weak();
+    let c = ctx.clone();
+    app.on_menu_go_to_artist(move || {
+        if let Some(app) = weak.upgrade() {
+            let artist_name = {
+                let mut s = c.state.borrow_mut();
+                s.track_menu_track
+                    .take()
+                    .and_then(|t| t.artists.first().cloned())
+                    .filter(|a| !a.trim().is_empty())
+            };
+            if let Some(name) = artist_name {
+                {
+                    let mut s = c.state.borrow_mut();
+                    s.start_loading_artist(String::new());
+                    let _ = c.cmd_tx.send(AppCommand::OpenArtistByName { name });
                 }
             }
             c.sync(&app);

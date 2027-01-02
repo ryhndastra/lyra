@@ -416,6 +416,12 @@ pub(super) struct UiModels {
     download_items: Rc<VecModel<TrackItem>>,
     collection_tracks: Rc<VecModel<TrackItem>>,
     collection_suggestions: Rc<VecModel<TrackItem>>,
+    artist_top_songs: Rc<VecModel<TrackItem>>,
+    artist_albums: Rc<VecModel<ShelfCardItem>>,
+    artist_singles: Rc<VecModel<ShelfCardItem>>,
+    artist_videos: Rc<VecModel<TrackItem>>,
+    artist_featured_on: Rc<VecModel<ShelfCardItem>>,
+    artist_related: Rc<VecModel<ShelfCardItem>>,
     sidebar_playlists: Rc<VecModel<PlaylistNavItem>>,
     menu_playlists: Rc<VecModel<PlaylistNavItem>>,
     search_top_songs: Rc<VecModel<TrackItem>>,
@@ -465,6 +471,12 @@ impl UiModels {
             download_items: Rc::new(VecModel::default()),
             collection_tracks: Rc::new(VecModel::default()),
             collection_suggestions: Rc::new(VecModel::default()),
+            artist_top_songs: Rc::new(VecModel::default()),
+            artist_albums: Rc::new(VecModel::default()),
+            artist_singles: Rc::new(VecModel::default()),
+            artist_videos: Rc::new(VecModel::default()),
+            artist_featured_on: Rc::new(VecModel::default()),
+            artist_related: Rc::new(VecModel::default()),
             sidebar_playlists: Rc::new(VecModel::default()),
             menu_playlists: Rc::new(VecModel::default()),
             search_top_songs: Rc::new(VecModel::default()),
@@ -509,6 +521,12 @@ impl UiModels {
         app.set_download_items(ModelRc::from(m.download_items.clone()));
         app.set_collection_tracks(ModelRc::from(m.collection_tracks.clone()));
         app.set_collection_suggestions(ModelRc::from(m.collection_suggestions.clone()));
+        app.set_artist_top_songs(ModelRc::from(m.artist_top_songs.clone()));
+        app.set_artist_albums(ModelRc::from(m.artist_albums.clone()));
+        app.set_artist_singles(ModelRc::from(m.artist_singles.clone()));
+        app.set_artist_videos(ModelRc::from(m.artist_videos.clone()));
+        app.set_artist_featured_on(ModelRc::from(m.artist_featured_on.clone()));
+        app.set_artist_related(ModelRc::from(m.artist_related.clone()));
         app.set_sidebar_playlists(ModelRc::from(m.sidebar_playlists.clone()));
         app.set_menu_playlists(ModelRc::from(m.menu_playlists.clone()));
         app.set_search_top_songs(ModelRc::from(m.search_top_songs.clone()));
@@ -556,6 +574,12 @@ impl UiModels {
         clear_vec_model_if_nonempty(&self.download_items);
         clear_vec_model_if_nonempty(&self.collection_tracks);
         clear_vec_model_if_nonempty(&self.collection_suggestions);
+        clear_vec_model_if_nonempty(&self.artist_top_songs);
+        clear_vec_model_if_nonempty(&self.artist_albums);
+        clear_vec_model_if_nonempty(&self.artist_singles);
+        clear_vec_model_if_nonempty(&self.artist_videos);
+        clear_vec_model_if_nonempty(&self.artist_featured_on);
+        clear_vec_model_if_nonempty(&self.artist_related);
         clear_vec_model_if_nonempty(&self.sidebar_playlists);
         clear_vec_model_if_nonempty(&self.menu_playlists);
         clear_vec_model_if_nonempty(&self.search_top_songs);
@@ -2115,6 +2139,7 @@ fn apply_ui_event(
                     drop(raw_page);
                     s.live_search_tracks = page.tracks;
                     s.live_search_cards = page.cards;
+                    s.live_search_top_is_card = page.top_result_is_card;
                     s.search_card_shelf_scroll_px = 0.0;
                     s.error_message.clear();
                     s.content_state = "ready".to_string();
@@ -2191,6 +2216,47 @@ fn apply_ui_event(
                 }
             }
             crate::core::mem::trim_heap_now();
+            UiSyncKind::Full
+        }
+        UiEvent::ArtistLoaded(res) => {
+            match res {
+                Ok(detail) => {
+                    let detail = *detail;
+                    s.status_notice.clear();
+                    s.artist_error.clear();
+                    s.artist_browse_id = detail.browse_id.clone();
+                    s.live_artist = Some(detail);
+                    s.artist_top_songs_expanded = false;
+                    s.artist_shelf_scroll_px.clear();
+                    s.artist_state = "ready".to_string();
+                }
+                Err(err) => {
+                    s.artist_error = err;
+                    s.artist_state = "error".to_string();
+                }
+            }
+            crate::core::mem::trim_heap_now();
+            UiSyncKind::Full
+        }
+        UiEvent::ArtistSubscribeUpdated {
+            channel_id,
+            subscribed,
+            error,
+        } => {
+            if let Some(err) = error {
+                if let Some(art) = s.live_artist.as_mut()
+                    && art.channel_id == channel_id
+                {
+                    art.subscribed = !subscribed;
+                }
+                s.status_notice = err;
+            } else {
+                s.status_notice = if subscribed {
+                    "Subscribed to artist.".to_string()
+                } else {
+                    "Unsubscribed from artist.".to_string()
+                };
+            }
             UiSyncKind::Full
         }
         UiEvent::CollectionSuggestionsLoaded { browse_id, tracks } => {
@@ -5055,6 +5121,7 @@ fn sync_ui_inner(
         let hero_thumb_size = ThumbSize::List(96);
         let hero_is_card = !search_cards_ref.is_empty()
             && (search_tracks_ref.is_empty()
+                || s.live_search_top_is_card
                 || matches!(
                     s.search_filter.as_str(),
                     "Albums" | "Artists" | "Playlists"
@@ -5116,7 +5183,7 @@ fn sync_ui_inner(
         let top_songs: Vec<TrackItem> = search_tracks_ref
             .iter()
             .skip(track_offset)
-            .take(4)
+            .take(5)
             .map(|t| {
                 to_track_item(
                     t,
@@ -5136,8 +5203,8 @@ fn sync_ui_inner(
         let mut more_2: Vec<TrackItem> = Vec::new();
         for (i, t) in search_tracks_ref
             .iter()
-            .skip(track_offset + 4)
-            .take(8)
+            .skip(track_offset + 5)
+            .take(16)
             .enumerate()
         {
             let item = to_track_item(
@@ -5311,6 +5378,222 @@ fn sync_ui_inner(
         app.set_collection_suggestions_loading(false);
         freed_offscreen |= clear_vec_model_if_nonempty(&models.collection_tracks);
         freed_offscreen |= clear_vec_model_if_nonempty(&models.collection_suggestions);
+    }
+
+    if active_view == "artist" {
+        app.set_artist_state(SharedString::from(&s.artist_state));
+        app.set_artist_error(SharedString::from(&s.artist_error));
+        if let Some(art) = &s.live_artist {
+            app.set_artist_id(SharedString::from(&art.browse_id));
+            app.set_artist_name(SharedString::from(&art.name));
+            let stats = match (
+                art.monthly_listeners.is_empty(),
+                art.subscriber_count.is_empty(),
+            ) {
+                (false, false) => format!("{}  •  {}", art.monthly_listeners, art.subscriber_count),
+                (false, true) => art.monthly_listeners.clone(),
+                (true, false) => art.subscriber_count.clone(),
+                (true, true) => String::new(),
+            };
+            app.set_artist_stats(SharedString::from(stats));
+            app.set_artist_description(SharedString::from(&art.description));
+            app.set_artist_subscribed(art.subscribed);
+            app.set_artist_top_songs_expanded(s.artist_top_songs_expanded);
+            app.set_artist_can_expand_songs(art.top_songs.len() > 5);
+            app.set_artist_has_more_songs(art.top_songs_browse_id.is_some());
+
+            let avatar = if thumb_budget.allow(art.avatar_url.as_deref(), card_size, allow_bg_fetch) {
+                img_cache.lookup_or_request(art.avatar_url.as_deref(), card_size, cmd_tx)
+            } else {
+                img_cache.lookup_cached_only(art.avatar_url.as_deref(), card_size)
+            };
+            app.set_artist_has_avatar(avatar.is_some());
+            app.set_artist_avatar(avatar.unwrap_or_default());
+
+            if let Some(latest) = &art.latest_release {
+                app.set_artist_has_latest(true);
+                app.set_artist_latest_release(to_card_item(
+                    latest,
+                    false,
+                    allow_bg_fetch,
+                    false,
+                    card_size,
+                    &mut thumb_budget,
+                    img_cache,
+                    cmd_tx,
+                ));
+            } else {
+                app.set_artist_has_latest(false);
+                app.set_artist_latest_release(ShelfCardItem::default());
+            }
+
+            let song_limit = if s.artist_top_songs_expanded { 12 } else { 5 };
+            let top_models: Vec<TrackItem> = art
+                .top_songs
+                .iter()
+                .take(song_limit)
+                .map(|t| {
+                    to_track_item(
+                        t,
+                        s.liked_ids.contains(&t.video_id),
+                        s.downloaded_ids.contains(&t.video_id),
+                        false,
+                        allow_bg_fetch,
+                        false,
+                        list_size,
+                        &mut thumb_budget,
+                        img_cache,
+                        cmd_tx,
+                    )
+                })
+                .collect();
+            sync_vec_model(&models.artist_top_songs, &top_models);
+
+            let albums_win = card_shelf_fetch_window(
+                art.albums.len(),
+                s.artist_shelf_scroll_px.get(&0).copied().unwrap_or(0.0),
+            );
+            let album_models: Vec<ShelfCardItem> = art
+                .albums
+                .iter()
+                .enumerate()
+                .map(|(idx, c)| {
+                    let in_win = albums_win.contains(&idx);
+                    to_card_item(
+                        c,
+                        false,
+                        allow_bg_fetch && in_win,
+                        !in_win,
+                        card_size,
+                        &mut thumb_budget,
+                        img_cache,
+                        cmd_tx,
+                    )
+                })
+                .collect();
+            sync_vec_model(&models.artist_albums, &album_models);
+
+            let singles_win = card_shelf_fetch_window(
+                art.singles.len(),
+                s.artist_shelf_scroll_px.get(&1).copied().unwrap_or(0.0),
+            );
+            let single_models: Vec<ShelfCardItem> = art
+                .singles
+                .iter()
+                .enumerate()
+                .map(|(idx, c)| {
+                    let in_win = singles_win.contains(&idx);
+                    to_card_item(
+                        c,
+                        false,
+                        allow_bg_fetch && in_win,
+                        !in_win,
+                        card_size,
+                        &mut thumb_budget,
+                        img_cache,
+                        cmd_tx,
+                    )
+                })
+                .collect();
+            sync_vec_model(&models.artist_singles, &single_models);
+
+            let video_models: Vec<TrackItem> = art
+                .videos
+                .iter()
+                .take(5)
+                .map(|t| {
+                    to_track_item(
+                        t,
+                        s.liked_ids.contains(&t.video_id),
+                        s.downloaded_ids.contains(&t.video_id),
+                        false,
+                        allow_bg_fetch,
+                        false,
+                        list_size,
+                        &mut thumb_budget,
+                        img_cache,
+                        cmd_tx,
+                    )
+                })
+                .collect();
+            sync_vec_model(&models.artist_videos, &video_models);
+
+            let feat_win = card_shelf_fetch_window(
+                art.featured_on.len(),
+                s.artist_shelf_scroll_px.get(&2).copied().unwrap_or(0.0),
+            );
+            let feat_models: Vec<ShelfCardItem> = art
+                .featured_on
+                .iter()
+                .enumerate()
+                .map(|(idx, c)| {
+                    let in_win = feat_win.contains(&idx);
+                    to_card_item(
+                        c,
+                        false,
+                        allow_bg_fetch && in_win,
+                        !in_win,
+                        card_size,
+                        &mut thumb_budget,
+                        img_cache,
+                        cmd_tx,
+                    )
+                })
+                .collect();
+            sync_vec_model(&models.artist_featured_on, &feat_models);
+
+            let rel_win = card_shelf_fetch_window(
+                art.related_artists.len(),
+                s.artist_shelf_scroll_px.get(&3).copied().unwrap_or(0.0),
+            );
+            let rel_models: Vec<ShelfCardItem> = art
+                .related_artists
+                .iter()
+                .enumerate()
+                .map(|(idx, c)| {
+                    let in_win = rel_win.contains(&idx);
+                    to_card_item(
+                        c,
+                        false,
+                        allow_bg_fetch && in_win,
+                        !in_win,
+                        card_size,
+                        &mut thumb_budget,
+                        img_cache,
+                        cmd_tx,
+                    )
+                })
+                .collect();
+            sync_vec_model(&models.artist_related, &rel_models);
+        } else {
+            app.set_artist_id(SharedString::from(&s.artist_browse_id));
+            app.set_artist_name(SharedString::from(""));
+            app.set_artist_stats(SharedString::from(""));
+            app.set_artist_description(SharedString::from(""));
+            app.set_artist_has_avatar(false);
+            app.set_artist_avatar(Image::default());
+            app.set_artist_has_latest(false);
+            app.set_artist_latest_release(ShelfCardItem::default());
+            app.set_artist_can_expand_songs(false);
+            app.set_artist_has_more_songs(false);
+            clear_vec_model_if_nonempty(&models.artist_top_songs);
+            clear_vec_model_if_nonempty(&models.artist_albums);
+            clear_vec_model_if_nonempty(&models.artist_singles);
+            clear_vec_model_if_nonempty(&models.artist_videos);
+            clear_vec_model_if_nonempty(&models.artist_featured_on);
+            clear_vec_model_if_nonempty(&models.artist_related);
+        }
+    } else {
+        app.set_artist_has_avatar(false);
+        app.set_artist_avatar(Image::default());
+        app.set_artist_has_latest(false);
+        app.set_artist_latest_release(ShelfCardItem::default());
+        freed_offscreen |= clear_vec_model_if_nonempty(&models.artist_top_songs);
+        freed_offscreen |= clear_vec_model_if_nonempty(&models.artist_albums);
+        freed_offscreen |= clear_vec_model_if_nonempty(&models.artist_singles);
+        freed_offscreen |= clear_vec_model_if_nonempty(&models.artist_videos);
+        freed_offscreen |= clear_vec_model_if_nonempty(&models.artist_featured_on);
+        freed_offscreen |= clear_vec_model_if_nonempty(&models.artist_related);
     }
 
     // Floating Cursor-Anchored Track Context Menu (0 widget RAM & 0 extra LRU slots when closed)
@@ -5720,6 +6003,13 @@ pub(super) fn dispatch_refresh(s: &mut ShellState, cmd_tx: &UnboundedSender<AppC
             s.collection_error.clear();
             let _ = cmd_tx.send(AppCommand::OpenCollection {
                 browse_id: s.collection_browse_id.clone(),
+            });
+        }
+        "artist" if !s.artist_browse_id.is_empty() => {
+            s.artist_state = "loading".to_string();
+            s.artist_error.clear();
+            let _ = cmd_tx.send(AppCommand::OpenArtist {
+                browse_id: s.artist_browse_id.clone(),
             });
         }
         _ => {}
